@@ -10,14 +10,22 @@ import {
 import { KickstarterProject, FilterState, LeadStatus, LaunchStatus, ProjectCategory } from './types';
 import { mockProjects, categories, launchStatuses, leadStatuses } from './data';
 
-// The sample dataset in data.ts uses launch dates around Feb–Apr 2026.
-// "Upcoming" is determined by the campaign status field
-// (pre_launch / coming_soon / launching_this_week / launching_this_month).
+// Campaign statuses that still represent future activity.
+// The sample dataset in data.ts uses these values; anything else
+// (e.g. a hypothetical 'live' / 'ended' status) is treated as past.
 const UPCOMING_STATUSES: LaunchStatus[] = ['pre_launch', 'coming_soon', 'launching_this_week', 'launching_this_month'];
 
-// Only campaigns that have not yet ended/launched count as upcoming leads
+// Only campaigns that have not yet ended count as upcoming leads.
+// A project qualifies when:
+//   1. its status is one of the pre-launch / about-to-launch states, and
+//   2. its estimated campaign end date is still in the future (or unknown).
 const isUpcomingProject = (p: KickstarterProject) => {
-  return UPCOMING_STATUSES.includes(p.status);
+  if (!UPCOMING_STATUSES.includes(p.status)) return false;
+  if (p.estimatedEndDate) {
+    const end = new Date(p.estimatedEndDate).getTime();
+    if (!Number.isNaN(end) && end <= Date.now()) return false;
+  }
+  return true;
 };
 
 export default function App() {
