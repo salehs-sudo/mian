@@ -10,24 +10,50 @@ import {
 import { KickstarterProject, FilterState, LeadStatus, LaunchStatus, ProjectCategory } from './types';
 import { mockProjects, categories, launchStatuses, leadStatuses } from './data';
 
+// Campaign statuses that still represent future activity.
+// The sample dataset in data.ts uses these values; anything else
+// (e.g. a hypothetical 'live' / 'ended' status) is treated as past.
+const UPCOMING_STATUSES: LaunchStatus[] = ['pre_launch', 'coming_soon', 'launching_this_week', 'launching_this_month'];
+
+// Only campaigns that have not yet ended count as upcoming leads.
+// A project qualifies when:
+//   1. its status is one of the pre-launch / about-to-launch states, and
+//   2. its estimated campaign end date is still in the future (or unknown).
+const isUpcomingProject = (p: KickstarterProject) => {
+  if (!UPCOMING_STATUSES.includes(p.status)) return false;
+  if (p.estimatedEndDate) {
+    const end = new Date(p.estimatedEndDate).getTime();
+    if (!Number.isNaN(end) && end <= Date.now()) return false;
+  }
+  return true;
+};
+
 export default function App() {
   const [projects, setProjects] = useState<KickstarterProject[]>(mockProjects);
   const [activeTab, setActiveTab] = useState<'dashboard' | 'projects' | 'leads'>('dashboard');
+  // Leads are restricted to upcoming Technology projects by default
   const [filters, setFilters] = useState<FilterState>({
-    category: 'all',
+    category: 'Technology',
     status: 'all',
     leadStatus: 'all',
     priority: 'all',
     searchQuery: ''
   });
+  const [techOnly, setTechOnly] = useState(true);
   const [selectedProject, setSelectedProject] = useState<KickstarterProject | null>(null);
   const [showFilters, setShowFilters] = useState(false);
   const [sortBy, setSortBy] = useState<'launchDate' | 'fundingGoal' | 'priority'>('launchDate');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('asc');
 
+  // Upcoming technology leads (techOnly toggle enforces Technology category)
+  const techLeads = useMemo(
+    () => projects.filter(p => (!techOnly || p.category === 'Technology') && isUpcomingProject(p)),
+    [projects, techOnly]
+  );
+
   // Filter and sort projects
   const filteredProjects = useMemo(() => {
-    let result = [...projects];
+    let result = [...techLeads];
 
     if (filters.searchQuery) {
       const query = filters.searchQuery.toLowerCase();
@@ -69,20 +95,21 @@ export default function App() {
     });
 
     return result;
-  }, [projects, filters, sortBy, sortOrder]);
+  }, [techLeads, filters, sortBy, sortOrder]);
 
-  // Dashboard stats
+  // Dashboard stats (upcoming technology leads only)
   const stats = useMemo(() => ({
-    totalLeads: projects.length,
-    newLeads: projects.filter(p => p.leadStatus === 'new').length,
-    contacted: projects.filter(p => p.leadStatus === 'contacted').length,
-    interested: projects.filter(p => p.leadStatus === 'interested').length,
-    converted: projects.filter(p => p.leadStatus === 'converted').length,
-    thisWeekLaunches: projects.filter(p => p.status === 'launching_this_week').length,
-    thisMonthLaunches: projects.filter(p => p.status === 'launching_this_month').length,
-    comingSoon: projects.filter(p => p.status === 'coming_soon').length,
-    highPriority: projects.filter(p => p.priority === 'high').length,
-  }), [projects]);
+    totalLeads: techLeads.length,
+    newLeads: techLeads.filter(p => p.leadStatus === 'new').length,
+    contacted: techLeads.filter(p => p.leadStatus === 'contacted').length,
+    researching: techLeads.filter(p => p.leadStatus === 'researching').length,
+    interested: techLeads.filter(p => p.leadStatus === 'interested').length,
+    converted: techLeads.filter(p => p.leadStatus === 'converted').length,
+    thisWeekLaunches: techLeads.filter(p => p.status === 'launching_this_week').length,
+    thisMonthLaunches: techLeads.filter(p => p.status === 'launching_this_month').length,
+    comingSoon: techLeads.filter(p => p.status === 'coming_soon').length,
+    highPriority: techLeads.filter(p => p.priority === 'high').length,
+  }), [techLeads]);
 
   // Update lead status
   const updateLeadStatus = useCallback((id: string, status: LeadStatus) => {
@@ -215,7 +242,7 @@ export default function App() {
         </h3>
         <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
           <PipelineCard label="New" count={stats.newLeads} color="bg-blue-100 text-blue-700" />
-          <PipelineCard label="Researching" count={stats.interested} color="bg-yellow-100 text-yellow-700" />
+          <PipelineCard label="Researching" count={stats.researching} color="bg-yellow-100 text-yellow-700" />
           <PipelineCard label="Contacted" count={stats.contacted} color="bg-purple-100 text-purple-700" />
           <PipelineCard label="Interested" count={stats.interested} color="bg-green-100 text-green-700" />
           <PipelineCard label="Converted" count={stats.converted} color="bg-emerald-100 text-emerald-700" />
@@ -229,7 +256,7 @@ export default function App() {
           Launching This Week
         </h3>
         <div className="space-y-3">
-          {projects
+          {techLeads
             .filter(p => p.status === 'launching_this_week')
             .sort((a, b) => new Date(a.launchDate).getTime() - new Date(b.launchDate).getTime())
             .map(project => (
@@ -262,7 +289,7 @@ export default function App() {
         </h3>
         <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
           {categories.map(cat => {
-            const count = projects.filter(p => p.category === cat).length;
+            const count = techLeads.filter(p => p.category === cat).length;
             return (
               <div key={cat} className="text-center p-3 bg-gray-50 rounded-lg">
                 <p className="text-2xl font-bold text-indigo-600">{count}</p>
@@ -292,6 +319,22 @@ export default function App() {
             />
           </div>
           <button
+            onClick={() => {
+              setTechOnly(prev => {
+                const next = !prev;
+                if (next) setFilters(f => ({ ...f, category: 'Technology' }));
+                return next;
+              });
+            }}
+            title={techOnly ? 'Showing only upcoming Technology leads — click to show all categories' : 'Click to restrict to upcoming Technology leads'}
+            className={`flex items-center gap-2 px-4 py-2 rounded-lg border transition ${
+              techOnly ? 'bg-indigo-600 border-indigo-600 text-white hover:bg-indigo-700' : 'border-gray-200 text-gray-600 hover:bg-gray-50'
+            }`}
+          >
+            <Zap size={18} />
+            Tech Only
+          </button>
+          <button
             onClick={() => setShowFilters(!showFilters)}
             className={`flex items-center gap-2 px-4 py-2 rounded-lg border transition ${
               showFilters ? 'bg-indigo-50 border-indigo-200 text-indigo-700' : 'border-gray-200 text-gray-600 hover:bg-gray-50'
@@ -317,8 +360,13 @@ export default function App() {
               <label className="text-xs font-medium text-gray-500 mb-1 block">Category</label>
               <select
                 value={filters.category}
-                onChange={(e) => setFilters(prev => ({ ...prev, category: e.target.value as ProjectCategory | 'all' }))}
-                className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                onChange={(e) => {
+                  const cat = e.target.value as ProjectCategory | 'all';
+                  setFilters(prev => ({ ...prev, category: cat }));
+                  if (cat !== 'Technology') setTechOnly(false);
+                }}
+                disabled={techOnly}
+                className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:bg-gray-100 disabled:text-gray-400 disabled:cursor-not-allowed"
               >
                 <option value="all">All Categories</option>
                 {categories.map(cat => (
@@ -370,7 +418,7 @@ export default function App() {
       {/* Sort Controls */}
       <div className="flex items-center justify-between">
         <p className="text-sm text-gray-500">
-          Showing <span className="font-medium text-gray-700">{filteredProjects.length}</span> upcoming projects
+          Showing <span className="font-medium text-gray-700">{filteredProjects.length}</span>{techOnly ? ' upcoming technology projects' : ' upcoming projects'}
         </p>
         <div className="flex items-center gap-2">
           <span className="text-sm text-gray-500">Sort by:</span>
@@ -588,10 +636,10 @@ export default function App() {
       <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6">
         <h3 className="text-lg font-semibold text-gray-800 mb-4 flex items-center gap-2">
           <Users size={20} className="text-indigo-500" />
-          All Leads ({projects.length})
+          {techOnly ? 'Upcoming Technology Leads' : 'All Upcoming Leads'} ({techLeads.length})
         </h3>
         <div className="space-y-2">
-          {projects.map(project => (
+          {techLeads.map(project => (
             <div
               key={project.id}
               onClick={() => setSelectedProject(project)}
@@ -631,7 +679,7 @@ export default function App() {
               </div>
               <div>
                 <h1 className="text-lg font-bold text-gray-800">Kickstarter Lead Gen</h1>
-                <p className="text-xs text-gray-500">Upcoming Projects Tracker</p>
+                <p className="text-xs text-gray-500">{techOnly ? 'Upcoming Technology Projects Tracker' : 'Upcoming Projects Tracker'}</p>
               </div>
             </div>
             <div className="flex items-center gap-2">
